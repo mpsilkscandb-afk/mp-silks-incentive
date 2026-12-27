@@ -40,36 +40,22 @@
     return byDays(n[n.length - 1]);
   }
   function num(v) { var x = typeof v === 'number' ? v : parseFloat(String(v).replace(/,/g, '')); return isFinite(x) ? x : 0; }
-  function sales(t, month, wide) {
-    var c = cols(t.head, { date: 'BILL DATE', loc: 'SALE LOCATION', man: 'SALES MAN', sec: 'SECTION', age: 'STOCK AGE RANGE', qty: 'QTY', val: 'VALUE', tax: 'TAXABLE' });
+  // Old stock = a product that starts with the mark ("N -"), or a whole-store section such as OLD.
+  function sales(t, month, wide, mark) {
+    var flat = function (v) { return String(v).toUpperCase().replace(/\s+/g, ''); }; mark = flat(mark || '');
+    var c = cols(t.head, { prod: 'PRODUCT', date: 'BILL DATE', loc: 'SALE LOCATION', man: 'SALES MAN', sec: 'SECTION', age: 'STOCK AGE RANGE', qty: 'QTY', val: 'VALUE', tax: 'TAXABLE' });
     var g = {}, stores = {}, other = 0, unknown = 0, first = '', last = '', lines = 0;
     t.rows.forEach(function (r) {
       var d = iso(r[c.date]); if (!d) return;
       if (d.slice(0, 7) !== month) { other++; return; }
       var s = store(r[c.loc]); if (!s) { unknown++; return; }
-      var sec = String(r[c.sec]).toUpperCase(), k = [s, r[c.man], sec, bucket(r[c.age], sec, wide)], j = k.join('|'), x = g[j] = g[j] || k.concat([0, 0, 0]);
+      var sec = String(r[c.sec]).toUpperCase(), isOld = wide[sec] || (mark && flat(r[c.prod]).indexOf(mark) === 0), k = [s, r[c.man], sec, isOld ? 'Old' : bucket(r[c.age], sec, wide)], j = k.join('|'), x = g[j] = g[j] || k.concat([0, 0, 0]);
       x[4] += num(r[c.qty]); x[5] += num(r[c.val]); x[6] += num(r[c.tax]);
-      var z = stores[s] = stores[s] || { lines: 0, value: 0, noMan: 0 }; z.lines++; z.value += num(r[c.val]); if (!r[c.man]) z.noMan++;
+      var z = stores[s] = stores[s] || { lines: 0, value: 0, noMan: 0 }; z.lines++; if (isOld) z.old = (z.old || 0) + 1; z.value += num(r[c.val]); if (!r[c.man]) z.noMan++;
       lines++; if (!first || d < first) first = d; if (d > last) last = d;
     });
     return { rows: Object.keys(g).map(function (k) { return g[k].map(function (v, i) { return i > 3 ? Math.round(v * 100) / 100 : v; }); }), stores: stores, other: other, unknown: unknown, bad: t.bad, first: first, last: last, lines: lines };
   }
-  function stock(t, month, map, wide) {
-    var c = cols(t.head, { loc: 'STOCK LOCATION', sec: 'SECTION', qty: 'QTY', date: '?PURCHASE DATE', age: '?STOCK AGE RANGE' });
-    if (c.date < 0 && c.age < 0) throw new Error('This file needs the PURCHASE DATE or STOCK AGE RANGE column. Add one in Quanto and download it again.');
-    var start = Date.parse(month + '-01'), g = {}, stores = {}, late = 0, noAge = 0, unmapped = {};
-    t.rows.forEach(function (r) {
-      var s = store(r[c.loc]), q = num(r[c.qty]); if (!s || !q) return;
-      var sec = String(r[c.sec]).toUpperCase(), to = map[sec], d = c.date >= 0 ? iso(r[c.date]) : '', b;
-      if (!to) { unmapped[sec || '(blank)'] = 1; return; }
-      if (wide[sec]) b = '181+';
-      else if (d) { var days = Math.round((start - Date.parse(d)) / 864e5); if (days < 0) { late += q; return; } b = byDays(days); }
-      else b = c.age >= 0 ? bucket(r[c.age], sec, wide) : '';
-      if (!b) { noAge += q; return; }
-      stores[s] = 1; var j = s + '|' + to + '|' + b; g[j] = (g[j] || 0) + q;
-    });
-    return { rows: Object.keys(g).map(function (k) { return k.split('|').concat([Math.max(0, Math.round(g[k] * 100) / 100)]); }), stores: stores, late: late, noAge: noAge, unmapped: Object.keys(unmapped), lines: t.rows.length };
-  }
-  root.Quanto = { parseHtml: parseHtml, parseBook: parseBook, sales: sales, stock: stock, bucket: bucket };
+  root.Quanto = { parseHtml: parseHtml, parseBook: parseBook, sales: sales, bucket: bucket };
   if (typeof module !== 'undefined') module.exports = root.Quanto;
 })(typeof window !== 'undefined' ? window : {});
